@@ -127,7 +127,7 @@ qm template "$VMID"
 #  || { echo "VERIFY FAIL: ciupgrade is not set to 0." >&2; exit 1; }
 
 #grep -qx 'nameserver: 8\.8\.8\.8 1\.1\.1\.1' <<< "$CFG" \
-  || { echo "VERIFY FAIL: nameserver is not '8.8.8.8 1.1.1.1'." >&2; exit 1; }
+#  || { echo "VERIFY FAIL: nameserver is not '8.8.8.8 1.1.1.1'." >&2; exit 1; }
 
 #grep -qE '^ide2: .+,media=cdrom' <<< "$CFG" \
 #  || { echo "VERIFY FAIL: Cloud-Init drive (ide2) is missing." >&2; exit 1; }
