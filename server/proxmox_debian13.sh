@@ -3,7 +3,7 @@ set -euo pipefail
 
 # --- Configuration ---
 VMID=9000
-NAME="debian-13-template"
+NAME="debian13-cloudinit-template"
 STORAGE="local-lvm"          # e.g., local-lvm, local-zfs, or a pool name
 BRIDGE="vmbr0"
 BASE_URL="https://cloud.debian.org/images/cloud/trixie/latest"
@@ -87,15 +87,15 @@ qm create "$VMID" \
   --bios ovmf \
   --efidisk0 "${STORAGE}:0,efitype=4m,pre-enrolled-keys=0" \
   --memory 2048 \
-  --balloon 0 \
-  --cores 2 \
-  --cpu x86-64-v2-AES \
+  --cores 1 \
+  --sockets 1 \
+  --cpu host \
   --scsihw virtio-scsi-single \
   --net0 "virtio,bridge=${BRIDGE}" \
   --agent enabled=1 \
   --serial0 socket \
-  --vga std \
   --ostype l26
+# --vga std \
 
 # 4. Import and attach the OS disk with SSD emulation, discard, and IO thread
 qm set "$VMID" \
