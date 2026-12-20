@@ -107,7 +107,7 @@ qm set "$VMID" \
   --ide2 "${STORAGE}:cloudinit" \
   --ciupgrade 0 \
   --ipconfig0 ip=dhcp \
-  --searchdomain "debian.org"
+  --searchdomain "debian.org" \
   --nameserver "8.8.8.8 1.1.1.1"
 
 # 6. Set boot
