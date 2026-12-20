@@ -86,14 +86,15 @@ qm create "$VMID" \
   --machine q35 \
   --bios ovmf \
   --efidisk0 "${STORAGE}:0,efitype=4m,pre-enrolled-keys=0" \
-  --memory 2048 \
+  --memory 1024 \
   --cores 1 \
   --sockets 1 \
   --cpu host \
   --scsihw virtio-scsi-single \
-  --net0 "virtio,bridge=${BRIDGE}" \
+  --net0 "virtio,bridge=${BRIDGE},firewall=1" \
   --agent enabled=1 \
   --serial0 socket \
+  --onboot 1 \
   --ostype l26
 # --vga std \
 
@@ -106,6 +107,7 @@ qm set "$VMID" \
   --ide2 "${STORAGE}:cloudinit" \
   --ciupgrade 0 \
   --ipconfig0 ip=dhcp \
+  --searchdomain "debian.org"
   --nameserver "8.8.8.8 1.1.1.1"
 
 # 6. Set boot
