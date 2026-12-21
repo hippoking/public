@@ -9,6 +9,27 @@ DEFAULT_TIMEZONE="America/New_York"
 APT_UPDATED=0
 
 # --- Helpers ---
+require_debian_or_ubuntu() {
+  if [[ ! -r /etc/os-release ]]; then
+    echo "Unsupported OS: /etc/os-release not found. This script only supports Debian and Ubuntu." >&2
+    exit 1
+  fi
+
+  local ID="" PRETTY_NAME=""
+  # shellcheck disable=SC1091
+  source /etc/os-release
+
+  case "${ID,,}" in
+    debian|ubuntu)
+      ;;
+    *)
+      echo "Unsupported OS detected: ${PRETTY_NAME:-${ID:-unknown}}." >&2
+      echo "This script only supports Debian and Ubuntu (requires apt, dpkg, and Debian/Ubuntu system paths). Halting." >&2
+      exit 1
+      ;;
+  esac
+}
+
 require_root() {
   if [[ "$EUID" -ne 0 ]]; then
     echo "Please run this script as root (e.g., sudo $0)." >&2
@@ -314,6 +335,7 @@ task_disable_cloud_init() {
 # ==============================================================================
 # Main Execution (comment out any task you don't need)
 # ==============================================================================
+require_debian_or_ubuntu
 require_root
 
 task_apt_update_upgrade
