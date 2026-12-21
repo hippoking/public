@@ -3,6 +3,7 @@ set -euo pipefail
 
 # --- Configuration ---
 VMID=9000
+BUILD_DATE="$(date +%Y%m%d)"
 NAME="debian13-official-${BUILD_DATE}"
 STORAGE="local-lvm"          # e.g., local-lvm, local-zfs, or a pool name
 BRIDGE="vmbr0"
@@ -12,7 +13,6 @@ SUM_NAME="SHA512SUMS"
 IMPORT_DIR="/var/lib/vz/import"
 IMG_FILE="${IMPORT_DIR}/${IMG_NAME}"
 SUM_FILE="${IMPORT_DIR}/${SUM_NAME}"
-BUILD_DATE="$(date +%Y%m%d)"
 DESC="Build on ${BUILD_DATE}"
 FORCE=0
 
