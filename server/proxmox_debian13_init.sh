@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# --- Configuration ---
+COMMON_PACKAGES=(wget curl git vim htop net-tools ca-certificates gnupg)
+DEFAULT_SWAP_SIZE="2G"
+DEFAULT_TIMEZONE="America/New_York"
+
+# Ensure script is run as root
+if [[ "$EUID" -ne 0 ]]; then
+  echo "Please run this script as root (e.g., sudo $0)." >&2
+  exit 1
+fi
+
+# Confirmation helper: confirm "Prompt text" [Y|N]
+confirm() {
+  local prompt="$1"
+  local default="${2:-N}"
+  local reply
+
+  if [[ "$default" == "Y" ]]; then
+    read -r -p "${prompt} [Y/n] " reply
+    reply="${reply:-Y}"
+  else
+    read -r -p "${prompt} [y/N] " reply
+    reply="${reply:-N}"
+  fi
+
+  [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+# ==============================================================================
+# 1. Refresh package lists automatically & ask to upgrade (default: Yes)
+# ==============================================================================
+echo "=== [1/8] Refreshing package lists ==="
+apt-get update
+
+if confirm "Upgrade installed packages?" "Y"; then
+  DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
+  apt-get autoremove -y
+fi
+
+# ==============================================================================
+# 2. Install qemu-guest-agent (default: No)
+# ==============================================================================
+echo -e "\n=== [2/8] QEMU Guest Agent ==="
+if dpkg -s qemu-guest-agent >/dev/null 2>&1; then
+  echo "qemu-guest-agent is already installed."
+elif confirm "Install and enable qemu-guest-agent?" "N"; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-guest-agent
+  systemctl enable --now qemu-guest-agent
+fi
+
+# ==============================================================================
+# 3. Install commonly used packages (default: No)
+# ==============================================================================
+echo -e "\n=== [3/8] Common Packages ==="
+echo "Packages: ${COMMON_PACKAGES[*]}"
+if confirm "Install these common packages?" "N"; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${COMMON_PACKAGES[@]}"
+fi
+
+# ==============================================================================
+# 4. Create swap file if no swap exists (default: No, size default: 2G)
+# ==============================================================================
+echo -e "\n=== [4/8] Swap Configuration ==="
+if [[ -n "$(swapon --noheadings --show)" ]]; then
+  echo "Swap is already active:"
+  swapon --show
+else
+  echo "No active swap partition or swap file detected."
+  if confirm "Create a swap file (/swapfile)?" "N"; then
+    read -r -p "Enter swap size [${DEFAULT_SWAP_SIZE}]: " swap_size
+    swap_size="${swap_size:-$DEFAULT_SWAP_SIZE}"
+
+    if ! fallocate -l "$swap_size" /swapfile 2>/dev/null; then
+      echo "fallocate failed; falling back to dd (2048 MB)..."
+      dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress
+    fi
+
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+
+    if ! grep -q '^/swapfile ' /etc/fstab; then
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+    echo "Swap file (${swap_size}) created and enabled."
+  fi
+fi
+
+# ==============================================================================
+# 5. Change timezone if currently UTC (default: No, tz default: America/New_York)
+# ==============================================================================
+echo -e "\n=== [5/8] Timezone Configuration ==="
+CURRENT_TZ="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone)"
+echo "Current timezone: ${CURRENT_TZ}"
+
+if [[ "$CURRENT_TZ" == "UTC" || "$CURRENT_TZ" == "Etc/UTC" ]]; then
+  if confirm "Change timezone from ${CURRENT_TZ}?" "N"; then
+    read -r -p "Enter timezone [${DEFAULT_TIMEZONE}]: " new_tz
+    new_tz="${new_tz:-$DEFAULT_TIMEZONE}"
+
+    if timedatectl set-timezone "$new_tz"; then
+      echo "Timezone updated to ${new_tz}."
+    else
+      echo "Invalid timezone '${new_tz}'. Skipping." >&2
+    fi
+  fi
+fi
+
+# ==============================================================================
+# 6. Change SSH port if currently 22 (default: No)
+# ==============================================================================
+echo -e "\n=== [6/8] SSH Port Configuration ==="
+ACTIVE_SSH_PORT="$(sshd -T 2>/dev/null | awk '$1=="port" {print $2}' | head -n1 || echo "22")"
+echo "Current SSH port: ${ACTIVE_SSH_PORT}"
+
+if [[ "$ACTIVE_SSH_PORT" == "22" ]]; then
+  if confirm "Change SSH port from 22?" "N"; then
+    read -r -p "Enter new SSH port (1024-65535): " new_port
+    if [[ "$new_port" =~ ^[0-9]+$ ]] && (( new_port >= 1 && new_port <= 65535 )); then
+      mkdir -p /etc/ssh/sshd_config.d
+      echo "Port ${new_port}" > /etc/ssh/sshd_config.d/99-custom-port.conf
+
+      if sshd -t; then
+        systemctl daemon-reload
+        if systemctl is-active --quiet ssh.socket; then
+          systemctl restart ssh.socket
+        else
+          systemctl restart ssh
+        fi
+        ACTIVE_SSH_PORT="$new_port"
+        echo "SSH port changed to ${ACTIVE_SSH_PORT}. Verify login in a new session before closing this one."
+      else
+        echo "sshd config test failed! Reverting port change." >&2
+        rm -f /etc/ssh/sshd_config.d/99-custom-port.conf
+      fi
+    else
+      echo "Invalid port number '${new_port}'. Skipping." >&2
+    fi
+  fi
+fi
+
+# ==============================================================================
+# 7. Install and configure UFW firewall (default: No)
+# ==============================================================================
+echo -e "\n=== [7/8] UFW Firewall Configuration ==="
+if confirm "Install and configure UFW firewall?" "N"; then
+  if ! dpkg -s ufw >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ufw
+  fi
+
+  ufw default deny incoming
+  ufw default allow outgoing
+
+  # 1. Whitelisted IPs / CIDRs (allow all traffic from these sources)
+  read -r -p "Enter whitelisted IPs/CIDRs (space-separated, e.g. '192.168.1.10 10.0.0.0/24', blank to skip): " whitelist_ips
+  if [[ -n "$whitelist_ips" ]]; then
+    for ip in $whitelist_ips; do
+      ufw allow from "$ip" || echo "Warning: failed to add IP rule for '${ip}'." >&2
+    done
+  fi
+
+  # 2. Prevent SSH lockout by offering to allow the active SSH port from anywhere
+  if confirm "Allow active SSH port (${ACTIVE_SSH_PORT}/tcp) from anywhere?" "Y"; then
+    ufw allow "${ACTIVE_SSH_PORT}/tcp" comment "SSH"
+  fi
+
+  # 3. Allowed ports (e.g. 80/tcp, 443/tcp, 51820/udp, or bare port numbers)
+  read -r -p "Enter allowed ports (space-separated, e.g. '80/tcp 443/tcp 51820/udp', blank to skip): " allowed_ports
+  if [[ -n "$allowed_ports" ]]; then
+    for port in $allowed_ports; do
+      ufw allow "$port" || echo "Warning: failed to add port rule for '${port}'." >&2
+    done
+  fi
+
+  ufw --force enable
+  ufw status verbose
+fi
+
+# ==============================================================================
+# 8. Expand root partition if unused disk space exists (default: No)
+# ==============================================================================
+echo -e "\n=== [8/8] Disk Space Check ==="
+ROOT_DEV="$(findmnt -n -o SOURCE /)"
+DEV_TYPE="$(lsblk -no TYPE "$ROOT_DEV" 2>/dev/null || true)"
+
+if [[ "$DEV_TYPE" == "part" ]]; then
+  PARENT_NAME="$(lsblk -no PKNAME "$ROOT_DEV")"
+  PARENT_DISK="/dev/${PARENT_NAME}"
+  PART_NUM="$(cat "/sys/class/block/$(basename "$ROOT_DEV")/partition")"
+
+  DISK_BYTES="$(lsblk -b -dn -o SIZE "$PARENT_DISK")"
+  USED_BYTES="$(lsblk -b -n -o SIZE "$PARENT_DISK" | tail -n +2 | awk '{s+=$1} END {print s+0}')"
+  FREE_BYTES=$(( DISK_BYTES - USED_BYTES ))
+
+  # Trigger if more than ~100 MB of unallocated space exists
+  if (( FREE_BYTES > 104857600 )); then
+    FREE_MB=$(( FREE_BYTES / 1024 / 1024 ))
+    echo "Detected ~${FREE_MB} MB of unallocated space on ${PARENT_DISK}."
+    if confirm "Expand ${ROOT_DEV} to use remaining disk space?" "N"; then
+      if ! command -v growpart >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y cloud-guest-utils
+      fi
+
+      growpart "$PARENT_DISK" "$PART_NUM"
+
+      FS_TYPE="$(findmnt -n -o FSTYPE /)"
+      case "$FS_TYPE" in
+        ext2|ext3|ext4) resize2fs "$ROOT_DEV" ;;
+        xfs)            xfs_growfs / ;;
+        *)              echo "Partition expanded, but automatic resize is not configured for ${FS_TYPE}." ;;
+      esac
+      df -h /
+    fi
+  else
+    echo "No significant unused disk space detected on ${PARENT_DISK}."
+  fi
+else
+  echo "Root device (${ROOT_DEV}) is not a standard partition (type: ${DEV_TYPE:-unknown}). Skipping."
+fi
+
+echo -e "\n=== Initialization complete ==="
