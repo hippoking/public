@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # --- Configuration ---
-COMMON_PACKAGES=(wget curl git vim htop net-tools ca-certificates gnupg)
+COMMON_PACKAGES=(wget curl git ca-certificates gnupg)
 DEFAULT_SWAP_SIZE="2G"
 DEFAULT_TIMEZONE="America/New_York"
 
@@ -81,7 +81,19 @@ if [[ -z "$(swapon --noheadings --show)" ]]; then
     if ! grep -q '^/swapfile ' /etc/fstab; then
       echo '/swapfile none swap sw 0 0' >> /etc/fstab
     fi
-    echo "Swap file (${swap_size}) created and enabled."
+
+    echo 'The swap file is now active and configured to persist after reboot.'
+    echo "Current vm.swappiness: $(sysctl -n vm.swappiness)"
+    echo 'The kernel default of 60 is a general-purpose setting, also used on desktops.'
+    echo 'A value of 10 reduces the preference for swapping application memory.'
+    echo 'This can suit servers with sufficient RAM and slower disk-backed swap.'
+    echo 'The best value depends on the workload; 10 is not always better for every server.'
+
+    if confirm "Set vm.swappiness to 10 now and persist across reboots?" "N"; then
+      mkdir -p /etc/sysctl.d
+      echo 'vm.swappiness = 10' > /etc/sysctl.d/99-swappiness.conf
+      sysctl -p /etc/sysctl.d/99-swappiness.conf
+    fi
   fi
 fi
 
