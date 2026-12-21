@@ -95,7 +95,7 @@ qm create "$VMID" \
   --serial0 socket \
   --onboot 1 \
   --ostype l26
-# --vga std \
+#  --vga std \
 #  --description "$DESC" \
 
 # 4. Import and attach the OS disk with SSD emulation, discard, and IO thread
