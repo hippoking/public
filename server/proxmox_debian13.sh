@@ -3,7 +3,7 @@ set -euo pipefail
 
 # --- Configuration ---
 VMID=9000
-NAME="debian13-cloudinit-template"
+NAME="debian13-official-${BUILD_DATE}"
 STORAGE="local-lvm"          # e.g., local-lvm, local-zfs, or a pool name
 BRIDGE="vmbr0"
 BASE_URL="https://cloud.debian.org/images/cloud/trixie/latest"
@@ -82,7 +82,6 @@ curl -fL -o "$SUM_FILE" "${BASE_URL}/${SUM_NAME}"
 # 3. Create VM with UEFI (OVMF) + q35 + VirtIO SCSI single + build date description
 qm create "$VMID" \
   --name "$NAME" \
-  --description "$DESC" \
   --machine q35 \
   --bios ovmf \
   --efidisk0 "${STORAGE}:0,efitype=4m,pre-enrolled-keys=0" \
@@ -97,6 +96,7 @@ qm create "$VMID" \
   --onboot 1 \
   --ostype l26
 # --vga std \
+#  --description "$DESC" \
 
 # 4. Import and attach the OS disk with SSD emulation, discard, and IO thread
 qm set "$VMID" \
