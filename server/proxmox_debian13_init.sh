@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # --- Configuration ---
-COMMON_PACKAGES=(wget curl git vim htop net-tools ca-certificates gnupg)
+COMMON_PACKAGES=(wget curl git sudo ca-certificates gnupg)
 DEFAULT_SWAP_SIZE="2G"
 DEFAULT_TIMEZONE="America/New_York"
 
